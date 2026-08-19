@@ -1,0 +1,182 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Admin {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Profile {
+  id                Int      @id @default(autoincrement())
+  fullName          String
+  professionalTitle String?
+  heroHeadline      String?
+  shortBio          String?
+  longBio           String?
+  email             String?
+  phone             String?
+  location          String?
+  profileImage      String?
+  resumeUrl         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model SocialLink {
+  id        Int      @id @default(autoincrement())
+  platform  String
+  url       String
+  label     String?
+  isVisible Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sortOrder])
+}
+
+model Project {
+  id          Int      @id @default(autoincrement())
+  title       String
+  slug        String   @unique
+  subtitle    String?
+  description String?
+  category    String?
+  status      String   @default("In Development")
+  featured    Boolean  @default(false)
+  published   Boolean  @default(true)
+  projectUrl  String?
+  githubUrl   String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  technologies ProjectTechnology[]
+  slides       ProjectSlide[]
+}
+
+model ProjectTechnology {
+  id        Int     @id @default(autoincrement())
+  name      String
+  projectId Int
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model ProjectSlide {
+  id          Int     @id @default(autoincrement())
+  title       String
+  description String?
+  imageUrl    String?
+  sortOrder   Int     @default(0)
+  projectId   Int
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model SkillGroup {
+  id        Int     @id @default(autoincrement())
+  title     String
+  sortOrder Int     @default(0)
+  skills    Skill[]
+}
+
+model Skill {
+  id           Int        @id @default(autoincrement())
+  name         String
+  sortOrder    Int        @default(0)
+  skillGroupId Int
+  skillGroup   SkillGroup @relation(fields: [skillGroupId], references: [id], onDelete: Cascade)
+}
+
+model Experience {
+  id          Int      @id @default(autoincrement())
+  period      String?
+  role        String
+  company     String
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  highlights ExperienceHighlight[]
+}
+
+model ExperienceHighlight {
+  id           Int        @id @default(autoincrement())
+  text         String
+  sortOrder    Int        @default(0)
+  experienceId Int
+  experience   Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+}
+
+model ContactMessage {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String
+  subject   String?
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model SiteSetting {
+  id              Int      @id @default(autoincrement())
+  siteTitle       String?
+  siteDescription String?
+  seoTitle        String?
+  seoDescription  String?
+  accentColor     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model About {
+  id Int @id @default(autoincrement())
+
+  eyebrow    String @default("About Me")
+  heading    String @default("From communication to")
+  subheading String @default("building digital products.")
+
+  paragraph1 String? @db.Text
+  paragraph2 String? @db.Text
+  paragraph3 String? @db.Text
+
+  stat1Value String?
+  stat1Label String?
+
+  stat2Value String?
+  stat2Label String?
+
+  stat3Value String?
+  stat3Label String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Contact {
+  id Int @id @default(autoincrement())
+
+  eyebrow     String  @default("Contact")
+  heading     String  @default("Let's build something meaningful.")
+  description String? @db.Text
+
+  email    String?
+  phone    String?
+  location String?
+
+  availabilityText String?
+  ctaText          String  @default("Send me an email")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
