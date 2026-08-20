@@ -1,0 +1,122 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+if (!supabaseUrl) {
+  throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing.");
+}
+
+if (!supabaseServiceKey) {
+  throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing.");
+}
+
+const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+  },
+});
+
+const BUCKET_NAME = "portfolio-images";
+
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+export async function POST(request: Request) {
+  try {
+    const formData = await request.formData();
+
+    const file = formData.get("file");
+
+    if (!(file instanceof File)) {
+      return NextResponse.json(
+        {
+          message: "Please choose an image.",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
+
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      return NextResponse.json(
+        {
+          message: "Only JPG, PNG and WEBP images are allowed.",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      return NextResponse.json(
+        {
+          message: "Image must be smaller than 5 MB.",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
+
+    const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
+
+    const fileName = `profile/profile-${Date.now()}-${crypto.randomUUID()}.${extension}`;
+
+    const arrayBuffer = await file.arrayBuffer();
+
+    const buffer = Buffer.from(arrayBuffer);
+
+    const { error: uploadError } = await supabase.storage
+      .from(BUCKET_NAME)
+      .upload(fileName, buffer, {
+        contentType: file.type,
+
+        cacheControl: "3600",
+
+        upsert: false,
+      });
+
+    if (uploadError) {
+      console.error("Profile upload error:", uploadError);
+
+      return NextResponse.json(
+        {
+          message: uploadError.message || "Unable to upload image.",
+        },
+        {
+          status: 500,
+        },
+      );
+    }
+
+    const { data: publicUrlData } = supabase.storage
+      .from(BUCKET_NAME)
+      .getPublicUrl(fileName);
+
+    const imageUrl = publicUrlData.publicUrl;
+
+    return NextResponse.json({
+      success: true,
+      imageUrl,
+      path: fileName,
+    });
+  } catch (error) {
+    console.error("Profile image upload error:", error);
+
+    return NextResponse.json(
+      {
+        message: "Unable to upload profile image.",
+      },
+      {
+        status: 500,
+      },
+    );
+  }
+}

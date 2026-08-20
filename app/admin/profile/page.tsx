@@ -1,12 +1,17 @@
 "use client";
 
+import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
+
 import {
   ArrowLeft,
   CheckCircle2,
+  FileText,
   Image as ImageIcon,
   LoaderCircle,
   Save,
+  Trash2,
+  Upload,
   UserRound,
 } from "lucide-react";
 
@@ -38,8 +43,13 @@ const emptyForm: ProfileForm = {
 
 export default function ProfileAdminPage() {
   const [form, setForm] = useState<ProfileForm>(emptyForm);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingResume, setUploadingResume] = useState(false);
+
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -72,14 +82,21 @@ export default function ProfileAdminPage() {
         } else {
           setForm({
             ...emptyForm,
+
             fullName: "Pragyan Thapaliya",
+
             professionalTitle:
               "Founder • Digital Product Builder • AI-Assisted Web Developer",
+
             heroHeadline: "Turning vision into reality with code, AI & design.",
+
             shortBio:
               "Founder of Delight Digital Tech, building modern websites and AI-assisted digital products.",
+
             email: "thapaliyap99@gmail.com",
+
             location: "Bharatpur, Chitwan, Nepal",
+
             profileImage: "/pragyan.jpg",
           });
         }
@@ -92,7 +109,7 @@ export default function ProfileAdminPage() {
       }
     }
 
-    loadProfile();
+    void loadProfile();
   }, []);
 
   function updateField(field: keyof ProfileForm, value: string) {
@@ -100,7 +117,124 @@ export default function ProfileAdminPage() {
       ...current,
       [field]: value,
     }));
+
+    setMessage("");
+    setError("");
   }
+
+  /* =========================================================
+     PROFILE IMAGE UPLOAD
+  ========================================================= */
+
+  async function uploadProfileImage(file: File) {
+    try {
+      setUploadingImage(true);
+      setMessage("");
+      setError("");
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const response = await fetch("/api/admin/upload/profile", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to upload profile image.");
+      }
+
+      if (!data.imageUrl) {
+        throw new Error("Upload completed but no image URL was returned.");
+      }
+
+      setForm((current) => ({
+        ...current,
+        profileImage: data.imageUrl,
+      }));
+
+      setMessage("Photo uploaded. Click Save Profile to apply it.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to upload profile image.",
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
+  function removeProfileImage() {
+    setForm((current) => ({
+      ...current,
+      profileImage: "",
+    }));
+
+    setMessage(
+      "Photo removed from the form. Click Save Profile to apply the change.",
+    );
+
+    setError("");
+  }
+
+  /* =========================================================
+     RESUME UPLOAD
+  ========================================================= */
+
+  async function uploadResume(file: File) {
+    try {
+      setUploadingResume(true);
+      setMessage("");
+      setError("");
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const response = await fetch("/api/admin/upload/resume", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to upload resume.");
+      }
+
+      if (!data.resumeUrl) {
+        throw new Error("Upload completed but no resume URL was returned.");
+      }
+
+      setForm((current) => ({
+        ...current,
+        resumeUrl: data.resumeUrl,
+      }));
+
+      setMessage("Resume uploaded. Click Save Profile to apply it.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to upload resume.");
+    } finally {
+      setUploadingResume(false);
+    }
+  }
+
+  function removeResume() {
+    setForm((current) => ({
+      ...current,
+      resumeUrl: "",
+    }));
+
+    setMessage(
+      "Resume removed from the form. Click Save Profile to apply the change.",
+    );
+
+    setError("");
+  }
+
+  /* =========================================================
+     SAVE PROFILE
+  ========================================================= */
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -112,9 +246,11 @@ export default function ProfileAdminPage() {
     try {
       const response = await fetch("/api/admin/profile", {
         method: "PUT",
+
         headers: {
           "Content-Type": "application/json",
         },
+
         body: JSON.stringify(form),
       });
 
@@ -154,32 +290,33 @@ export default function ProfileAdminPage() {
           Back to Dashboard
         </a>
 
-        <div className="mt-7 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.035] text-cyan-200">
-                <UserRound size={20} />
-              </div>
-
-              <p className="text-sm uppercase tracking-[0.22em] text-cyan-200/60">
-                Profile Management
-              </p>
+        <div className="mt-7">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.035] text-cyan-200">
+              <UserRound size={20} />
             </div>
 
-            <h1 className="mt-5 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-              Profile & Hero
-            </h1>
-
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-white/40">
-              Update the information visitors see first on your portfolio.
+            <p className="text-sm uppercase tracking-[0.22em] text-cyan-200/60">
+              Profile Management
             </p>
           </div>
+
+          <h1 className="mt-5 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
+            Profile &amp; Hero
+          </h1>
+
+          <p className="mt-3 max-w-2xl text-sm leading-7 text-white/40">
+            Update your profile information, photo and resume directly from the
+            dashboard.
+          </p>
         </div>
 
         <form
           onSubmit={handleSubmit}
           className="mt-10 grid gap-6 lg:grid-cols-[1.15fr_0.85fr]"
         >
+          {/* LEFT */}
+
           <div className="space-y-6">
             <section className="rounded-[28px] border border-white/10 bg-white/[0.025] p-6 sm:p-8">
               <h2 className="text-xl font-semibold">Hero Information</h2>
@@ -230,6 +367,8 @@ export default function ProfileAdminPage() {
             </section>
           </div>
 
+          {/* RIGHT */}
+
           <div className="space-y-6">
             <section className="rounded-[28px] border border-white/10 bg-white/[0.025] p-6">
               <h2 className="text-xl font-semibold">Contact Information</h2>
@@ -256,34 +395,192 @@ export default function ProfileAdminPage() {
               </div>
             </section>
 
+            {/* PROFILE PHOTO */}
+
             <section className="rounded-[28px] border border-white/10 bg-white/[0.025] p-6">
               <div className="flex items-center gap-3">
                 <ImageIcon size={18} className="text-cyan-200" />
 
-                <h2 className="text-xl font-semibold">Media</h2>
+                <h2 className="text-xl font-semibold">Profile Photo</h2>
               </div>
 
-              <div className="mt-6 space-y-5">
-                <Field
-                  label="Profile Image Path"
-                  value={form.profileImage}
-                  onChange={(value) => updateField("profileImage", value)}
-                  placeholder="/pragyan.jpg"
-                />
-
-                <Field
-                  label="Resume URL"
-                  value={form.resumeUrl}
-                  onChange={(value) => updateField("resumeUrl", value)}
-                  placeholder="/resume.pdf"
-                />
-              </div>
-
-              <p className="mt-4 text-xs leading-6 text-white/30">
-                For now this uses a file path. Later we&apos;ll add a real media
-                uploader so you can upload files directly from the dashboard.
+              <p className="mt-2 text-sm leading-6 text-white/35">
+                JPG, PNG or WEBP • Maximum 5 MB
               </p>
+
+              <div className="mt-6">
+                {form.profileImage ? (
+                  <div className="overflow-hidden rounded-[24px] border border-white/10 bg-white/[0.02]">
+                    <div className="relative aspect-[4/5]">
+                      <Image
+                        src={form.profileImage}
+                        alt={form.fullName || "Profile photo"}
+                        fill
+                        sizes="(max-width: 1024px) 100vw, 400px"
+                        className="object-cover"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex aspect-[4/5] items-center justify-center rounded-[24px] border border-dashed border-white/10 bg-white/[0.02]">
+                    <div className="text-center">
+                      <UserRound size={30} className="mx-auto text-white/20" />
+
+                      <p className="mt-4 text-sm text-white/30">
+                        No photo selected
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-5 grid gap-3">
+                <label
+                  className={`flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3.5 text-sm font-medium text-white/70 transition hover:border-cyan-300/20 hover:bg-white/[0.07] hover:text-white ${
+                    uploadingImage ? "pointer-events-none opacity-60" : ""
+                  }`}
+                >
+                  {uploadingImage ? (
+                    <LoaderCircle size={18} className="animate-spin" />
+                  ) : (
+                    <Upload size={18} />
+                  )}
+
+                  {uploadingImage
+                    ? "Uploading..."
+                    : form.profileImage
+                      ? "Choose / Change Photo"
+                      : "Choose Photo"}
+
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploadingImage}
+                    className="hidden"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+
+                      if (file) {
+                        void uploadProfileImage(file);
+                      }
+
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+
+                {form.profileImage && (
+                  <button
+                    type="button"
+                    onClick={removeProfileImage}
+                    disabled={uploadingImage}
+                    className="flex items-center justify-center gap-2 rounded-2xl border border-red-400/15 bg-red-400/[0.04] px-5 py-3 text-sm text-red-200 transition hover:bg-red-400/[0.08] disabled:opacity-50"
+                  >
+                    <Trash2 size={17} />
+                    Remove Photo
+                  </button>
+                )}
+              </div>
             </section>
+
+            {/* RESUME */}
+
+            <section className="rounded-[28px] border border-white/10 bg-white/[0.025] p-6">
+              <div className="flex items-center gap-3">
+                <FileText size={18} className="text-cyan-200" />
+
+                <h2 className="text-xl font-semibold">Resume</h2>
+              </div>
+
+              <p className="mt-2 text-sm leading-6 text-white/35">
+                Upload your resume directly. PDF only • Maximum 10 MB.
+              </p>
+
+              {form.resumeUrl ? (
+                <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.025] p-5">
+                  <div className="flex items-start gap-4">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.03] text-cyan-200">
+                      <FileText size={21} />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">Resume uploaded</p>
+
+                      <p className="mt-2 truncate text-xs text-white/30">
+                        {form.resumeUrl}
+                      </p>
+
+                      <a
+                        href={form.resumeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-3 inline-block text-xs text-cyan-200/70 transition hover:text-cyan-200"
+                      >
+                        Preview Resume
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-6 rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-8 text-center">
+                  <FileText size={28} className="mx-auto text-white/20" />
+
+                  <p className="mt-4 text-sm text-white/30">
+                    No resume uploaded
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-5 grid gap-3">
+                <label
+                  className={`flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3.5 text-sm font-medium text-white/70 transition hover:border-cyan-300/20 hover:bg-white/[0.07] hover:text-white ${
+                    uploadingResume ? "pointer-events-none opacity-60" : ""
+                  }`}
+                >
+                  {uploadingResume ? (
+                    <LoaderCircle size={18} className="animate-spin" />
+                  ) : (
+                    <Upload size={18} />
+                  )}
+
+                  {uploadingResume
+                    ? "Uploading..."
+                    : form.resumeUrl
+                      ? "Choose / Change Resume"
+                      : "Choose Resume"}
+
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    disabled={uploadingResume}
+                    className="hidden"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+
+                      if (file) {
+                        void uploadResume(file);
+                      }
+
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+
+                {form.resumeUrl && (
+                  <button
+                    type="button"
+                    onClick={removeResume}
+                    disabled={uploadingResume}
+                    className="flex items-center justify-center gap-2 rounded-2xl border border-red-400/15 bg-red-400/[0.04] px-5 py-3 text-sm text-red-200 transition hover:bg-red-400/[0.08] disabled:opacity-50"
+                  >
+                    <Trash2 size={17} />
+                    Remove Resume
+                  </button>
+                )}
+              </div>
+            </section>
+
+            {/* STATUS */}
 
             {error && (
               <div className="rounded-2xl border border-red-400/20 bg-red-400/[0.06] px-5 py-4 text-sm text-red-200">
@@ -300,7 +597,7 @@ export default function ProfileAdminPage() {
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || uploadingImage || uploadingResume}
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-white py-3.5 font-semibold text-[#07111F] transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving ? (
@@ -317,6 +614,10 @@ export default function ProfileAdminPage() {
     </main>
   );
 }
+
+/* =========================================================
+   FIELD
+========================================================= */
 
 function Field({
   label,
@@ -348,6 +649,10 @@ function Field({
     </div>
   );
 }
+
+/* =========================================================
+   TEXT AREA
+========================================================= */
 
 function TextAreaField({
   label,
