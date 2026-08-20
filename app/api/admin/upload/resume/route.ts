@@ -1,31 +1,34 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!supabaseUrl) {
-  throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing.");
-}
-
-if (!supabaseServiceKey) {
-  throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing.");
-}
-
-const supabase = createClient(supabaseUrl, supabaseServiceKey, {
-  auth: {
-    persistSession: false,
-    autoRefreshToken: false,
-  },
-});
-
 const BUCKET_NAME = "portfolio-images";
-
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+function getSupabaseClient() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !supabaseUrl.startsWith("http")) {
+    throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing or invalid.");
+  }
+
+  if (!supabaseServiceKey) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing.");
+  }
+
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
 
 export async function POST(request: Request) {
   try {
+    const supabase = getSupabaseClient();
+
     const formData = await request.formData();
 
     const file = formData.get("file");
@@ -41,9 +44,6 @@ export async function POST(request: Request) {
       );
     }
 
-    /*
-     * Resume should be PDF.
-     */
     if (file.type !== "application/pdf") {
       return NextResponse.json(
         {
@@ -93,11 +93,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data } = supabase.storage.from(BUCKET_NAME).getPublicUrl(fileName);
+    const { data: publicUrlData } = supabase.storage
+      .from(BUCKET_NAME)
+      .getPublicUrl(fileName);
 
     return NextResponse.json({
       success: true,
-      resumeUrl: data.publicUrl,
+      resumeUrl: publicUrlData.publicUrl,
       path: fileName,
     });
   } catch (error) {
@@ -105,7 +107,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       {
-        message: "Unable to upload resume.",
+        message:
+          error instanceof Error ? error.message : "Unable to upload resume.",
       },
       {
         status: 500,
