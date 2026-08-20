@@ -1,33 +1,37 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!supabaseUrl) {
-  throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing.");
-}
-
-if (!supabaseServiceKey) {
-  throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing.");
-}
-
-const supabase = createClient(supabaseUrl, supabaseServiceKey, {
-  auth: {
-    persistSession: false,
-    autoRefreshToken: false,
-  },
-});
-
 const BUCKET_NAME = "portfolio-images";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
+function getSupabaseClient() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !supabaseUrl.startsWith("http")) {
+    throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing or invalid.");
+  }
+
+  if (!supabaseServiceKey) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing.");
+  }
+
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
+
 export async function POST(request: Request) {
   try {
+    const supabase = getSupabaseClient();
+
     const formData = await request.formData();
 
     const file = formData.get("file");
@@ -77,9 +81,7 @@ export async function POST(request: Request) {
       .from(BUCKET_NAME)
       .upload(fileName, buffer, {
         contentType: file.type,
-
         cacheControl: "3600",
-
         upsert: false,
       });
 
@@ -100,11 +102,9 @@ export async function POST(request: Request) {
       .from(BUCKET_NAME)
       .getPublicUrl(fileName);
 
-    const imageUrl = publicUrlData.publicUrl;
-
     return NextResponse.json({
       success: true,
-      imageUrl,
+      imageUrl: publicUrlData.publicUrl,
       path: fileName,
     });
   } catch (error) {
@@ -112,7 +112,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       {
-        message: "Unable to upload profile image.",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to upload profile image.",
       },
       {
         status: 500,
