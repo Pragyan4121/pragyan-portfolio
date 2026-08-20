@@ -361,7 +361,7 @@ export default function PortfolioHome({
                   <p className="text-sm text-white/55">Currently building</p>
 
                   <h2 className="mt-2 max-w-[390px] text-xl font-semibold leading-snug text-white sm:text-2xl">
-                    Sajha Chautari &amp; Dwaar Sewa
+                    News Portal &amp; Dwaar Sewa
                   </h2>
                 </div>
               </div>
