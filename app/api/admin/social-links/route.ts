@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+/* =========================================================
+   GET SOCIAL LINKS
+========================================================= */
+
 export async function GET() {
   try {
     const socialLinks = await prisma.socialLink.findMany({
@@ -31,6 +35,10 @@ export async function GET() {
   }
 }
 
+/* =========================================================
+   CREATE SOCIAL LINK
+========================================================= */
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -60,13 +68,57 @@ export async function POST(request: Request) {
       );
     }
 
+    /* =====================================================
+       AUTOMATIC SORT ORDER
+
+       Existing:
+       1
+       2
+       3
+
+       New social link:
+       4
+    ===================================================== */
+
+    const lastSocialLink = await prisma.socialLink.findFirst({
+      orderBy: [
+        {
+          sortOrder: "desc",
+        },
+        {
+          id: "desc",
+        },
+      ],
+
+      select: {
+        sortOrder: true,
+      },
+    });
+
+    const nextSortOrder = Math.max(0, lastSocialLink?.sortOrder ?? 0) + 1;
+
+    /* =====================================================
+       CREATE
+    ===================================================== */
+
     const socialLink = await prisma.socialLink.create({
       data: {
         platform,
+
         url,
-        label: body.label?.trim() || null,
+
+        label:
+          typeof body.label === "string" && body.label.trim()
+            ? body.label.trim()
+            : null,
+
         isVisible: typeof body.isVisible === "boolean" ? body.isVisible : true,
-        sortOrder: Number(body.sortOrder) || 0,
+
+        /*
+         * IMPORTANT:
+         * body.sortOrder is ignored.
+         */
+        sortOrder: nextSortOrder,
       },
     });
 

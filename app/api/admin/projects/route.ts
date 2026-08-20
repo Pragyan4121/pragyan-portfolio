@@ -1,20 +1,38 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+/* =========================================================
+   GET ALL PROJECTS
+========================================================= */
+
 export async function GET() {
   try {
     const projects = await prisma.project.findMany({
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+      orderBy: [
+        {
+          sortOrder: "asc",
+        },
+        {
+          id: "asc",
+        },
+      ],
+
       include: {
         technologies: {
           orderBy: {
             id: "asc",
           },
         },
+
         slides: {
-          orderBy: {
-            sortOrder: "asc",
-          },
+          orderBy: [
+            {
+              sortOrder: "asc",
+            },
+            {
+              id: "asc",
+            },
+          ],
         },
       },
     });
@@ -26,109 +44,207 @@ export async function GET() {
     console.error("Projects GET error:", error);
 
     return NextResponse.json(
-      { message: "Unable to load projects." },
-      { status: 500 },
+      {
+        message: "Unable to load projects.",
+      },
+      {
+        status: 500,
+      },
     );
   }
 }
+
+/* =========================================================
+   CREATE PROJECT
+========================================================= */
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
 
+    /* -----------------------------------------------------
+       BASIC VALUES
+    ----------------------------------------------------- */
+
     const title = String(body.title || "").trim();
+
     const slug = String(body.slug || "").trim();
 
     if (!title) {
       return NextResponse.json(
-        { message: "Project title is required." },
-        { status: 400 },
+        {
+          message: "Project title is required.",
+        },
+        {
+          status: 400,
+        },
       );
     }
 
     if (!slug) {
       return NextResponse.json(
-        { message: "Project slug is required." },
-        { status: 400 },
+        {
+          message: "Project slug is required.",
+        },
+        {
+          status: 400,
+        },
       );
     }
 
-    const existingSlug = await prisma.project.findUnique({
+    /* -----------------------------------------------------
+       CHECK DUPLICATE SLUG
+    ----------------------------------------------------- */
+
+    const existingProject = await prisma.project.findUnique({
       where: {
         slug,
       },
     });
 
-    if (existingSlug) {
+    if (existingProject) {
       return NextResponse.json(
-        { message: "That project slug already exists." },
-        { status: 409 },
+        {
+          message: "A project with this slug already exists.",
+        },
+        {
+          status: 409,
+        },
       );
     }
+
+    /* -----------------------------------------------------
+       AUTOMATIC SORT ORDER
+
+       Existing:
+       1
+       2
+       3
+
+       New project automatically becomes:
+       4
+    ----------------------------------------------------- */
+
+    const lastProject = await prisma.project.findFirst({
+      orderBy: [
+        {
+          sortOrder: "desc",
+        },
+        {
+          id: "desc",
+        },
+      ],
+
+      select: {
+        sortOrder: true,
+      },
+    });
+
+    const nextSortOrder = Math.max(0, lastProject?.sortOrder ?? 0) + 1;
+
+    /* -----------------------------------------------------
+       TECHNOLOGIES
+    ----------------------------------------------------- */
+
+    const technologies = Array.isArray(body.technologies)
+      ? body.technologies
+          .filter(
+            (item: unknown) =>
+              typeof item === "string" && item.trim().length > 0,
+          )
+          .map((item: string) => ({
+            name: item.trim(),
+          }))
+      : [];
+
+    /* -----------------------------------------------------
+       PROJECT SLIDES
+
+       Slide ordering is also automatic:
+       1, 2, 3...
+    ----------------------------------------------------- */
+
+    const slides = Array.isArray(body.slides)
+      ? body.slides
+          .filter((item: unknown) => typeof item === "object" && item !== null)
+          .map((item: unknown, index: number) => {
+            const slide = item as {
+              title?: unknown;
+              description?: unknown;
+              imageUrl?: unknown;
+            };
+
+            return {
+              title: String(slide.title || "").trim(),
+
+              description: String(slide.description || "").trim() || null,
+
+              imageUrl: String(slide.imageUrl || "").trim() || null,
+
+              sortOrder: index + 1,
+            };
+          })
+          .filter((slide: { title: string }) => slide.title.length > 0)
+      : [];
+
+    /* -----------------------------------------------------
+       CREATE
+    ----------------------------------------------------- */
 
     const project = await prisma.project.create({
       data: {
         title,
+
         slug,
-        subtitle: body.subtitle?.trim() || null,
-        description: body.description?.trim() || null,
-        category: body.category?.trim() || null,
-        status: body.status?.trim() || "In Development",
-        featured: Boolean(body.featured),
-        published: typeof body.published === "boolean" ? body.published : true,
-        projectUrl: body.projectUrl?.trim() || null,
-        githubUrl: body.githubUrl?.trim() || null,
-        sortOrder: Number(body.sortOrder) || 0,
+
+        subtitle: String(body.subtitle || "").trim() || null,
+
+        description: String(body.description || "").trim() || null,
+
+        category: String(body.category || "").trim() || null,
+
+        status:
+          String(body.status || "In Development").trim() || "In Development",
+
+        projectUrl: String(body.projectUrl || "").trim() || null,
+
+        githubUrl: String(body.githubUrl || "").trim() || null,
+
+        featured: body.featured === true,
+
+        published: body.published !== false,
+
+        /*
+         * IMPORTANT:
+         * We ignore body.sortOrder completely.
+         */
+        sortOrder: nextSortOrder,
 
         technologies: {
-          create: Array.isArray(body.technologies)
-            ? body.technologies
-                .filter(
-                  (item: unknown) =>
-                    typeof item === "string" && item.trim().length > 0,
-                )
-                .map((technology: string) => ({
-                  name: technology.trim(),
-                }))
-            : [],
+          create: technologies,
         },
 
         slides: {
-          create: Array.isArray(body.slides)
-            ? body.slides
-                .filter(
-                  (slide: unknown) =>
-                    typeof slide === "object" &&
-                    slide !== null &&
-                    "title" in slide &&
-                    typeof (slide as { title?: unknown }).title === "string" &&
-                    (slide as { title: string }).title.trim().length > 0,
-                )
-                .map(
-                  (
-                    slide: {
-                      title: string;
-                      description?: string;
-                      imageUrl?: string;
-                    },
-                    index: number,
-                  ) => ({
-                    title: slide.title.trim(),
-                    description: slide.description?.trim() || null,
-                    imageUrl: slide.imageUrl?.trim() || null,
-                    sortOrder: index,
-                  }),
-                )
-            : [],
+          create: slides,
         },
       },
 
       include: {
-        technologies: true,
-        slides: {
+        technologies: {
           orderBy: {
-            sortOrder: "asc",
+            id: "asc",
           },
+        },
+
+        slides: {
+          orderBy: [
+            {
+              sortOrder: "asc",
+            },
+            {
+              id: "asc",
+            },
+          ],
         },
       },
     });
@@ -138,14 +254,20 @@ export async function POST(request: Request) {
         success: true,
         project,
       },
-      { status: 201 },
+      {
+        status: 201,
+      },
     );
   } catch (error) {
     console.error("Projects POST error:", error);
 
     return NextResponse.json(
-      { message: "Unable to create project." },
-      { status: 500 },
+      {
+        message: "Unable to create project.",
+      },
+      {
+        status: 500,
+      },
     );
   }
 }

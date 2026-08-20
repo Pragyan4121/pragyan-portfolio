@@ -1,17 +1,41 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+
 import {
   ArrowLeft,
   CheckCircle2,
   Edit3,
   Eye,
   EyeOff,
+  GripVertical,
   LoaderCircle,
   Plus,
   Trash2,
   X,
 } from "lucide-react";
+
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+
+import { CSS } from "@dnd-kit/utilities";
+
+/* =========================================================
+   TYPES
+========================================================= */
 
 type SocialLink = {
   id: number;
@@ -27,31 +51,64 @@ type SocialForm = {
   url: string;
   label: string;
   isVisible: boolean;
-  sortOrder: number;
 };
 
-const emptyForm: SocialForm = {
-  platform: "",
-  url: "",
-  label: "",
-  isVisible: true,
-  sortOrder: 0,
-};
+/* =========================================================
+   EMPTY FORM
+========================================================= */
+
+function createEmptyForm(): SocialForm {
+  return {
+    platform: "",
+    url: "",
+    label: "",
+    isVisible: true,
+  };
+}
+
+/* =========================================================
+   MAIN PAGE
+========================================================= */
 
 export default function AdminSocialLinksPage() {
   const [links, setLinks] = useState<SocialLink[]>([]);
-  const [form, setForm] = useState<SocialForm>(emptyForm);
+
+  const [form, setForm] = useState<SocialForm>(() => createEmptyForm());
+
   const [editingId, setEditingId] = useState<number | null>(null);
 
   const [loading, setLoading] = useState(true);
+
   const [saving, setSaving] = useState(false);
+
+  const [reordering, setReordering] = useState(false);
+
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const [message, setMessage] = useState("");
+
   const [error, setError] = useState("");
 
+  /* =======================================================
+     DRAG SENSOR
+  ======================================================= */
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 6,
+      },
+    }),
+  );
+
+  const linkIds = useMemo(() => links.map((link) => link.id), [links]);
+
+  /* =======================================================
+     LOAD SOCIAL LINKS
+  ======================================================= */
+
   useEffect(() => {
-    loadLinks();
+    void loadLinks();
   }, []);
 
   async function loadLinks() {
@@ -79,6 +136,10 @@ export default function AdminSocialLinksPage() {
     }
   }
 
+  /* =======================================================
+     UPDATE FORM
+  ======================================================= */
+
   function updateField<K extends keyof SocialForm>(
     field: K,
     value: SocialForm[K],
@@ -87,7 +148,14 @@ export default function AdminSocialLinksPage() {
       ...current,
       [field]: value,
     }));
+
+    setMessage("");
+    setError("");
   }
+
+  /* =======================================================
+     START EDITING
+  ======================================================= */
 
   function startEditing(link: SocialLink) {
     setEditingId(link.id);
@@ -97,7 +165,6 @@ export default function AdminSocialLinksPage() {
       url: link.url,
       label: link.label || "",
       isVisible: link.isVisible,
-      sortOrder: link.sortOrder,
     });
 
     setMessage("");
@@ -109,12 +176,22 @@ export default function AdminSocialLinksPage() {
     });
   }
 
+  /* =======================================================
+     RESET FORM
+  ======================================================= */
+
   function resetForm() {
     setEditingId(null);
-    setForm(emptyForm);
+
+    setForm(createEmptyForm());
+
     setMessage("");
     setError("");
   }
+
+  /* =======================================================
+     CREATE / UPDATE
+  ======================================================= */
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -125,19 +202,27 @@ export default function AdminSocialLinksPage() {
 
     try {
       const payload = {
-        platform: form.platform,
-        url: form.url,
-        label: form.label,
+        platform: form.platform.trim(),
+        url: form.url.trim(),
+        label: form.label.trim(),
         isVisible: form.isVisible,
-        sortOrder: form.sortOrder,
+
+        /*
+         * NO sortOrder.
+         *
+         * New links receive their order automatically
+         * from the backend.
+         */
       };
 
+      const editing = editingId !== null;
+
       const response = await fetch(
-        editingId
+        editing
           ? `/api/admin/social-links/${editingId}`
           : "/api/admin/social-links",
         {
-          method: editingId ? "PUT" : "POST",
+          method: editing ? "PUT" : "POST",
 
           headers: {
             "Content-Type": "application/json",
@@ -154,13 +239,14 @@ export default function AdminSocialLinksPage() {
       }
 
       setMessage(
-        editingId
+        editing
           ? "Social link updated successfully."
           : "Social link created successfully.",
       );
 
       setEditingId(null);
-      setForm(emptyForm);
+
+      setForm(createEmptyForm());
 
       await loadLinks();
     } catch (err) {
@@ -172,8 +258,12 @@ export default function AdminSocialLinksPage() {
     }
   }
 
+  /* =======================================================
+     DELETE
+  ======================================================= */
+
   async function deleteLink(link: SocialLink) {
-    const confirmed = window.confirm(`Delete ${link.platform}?`);
+    const confirmed = window.confirm(`Delete "${link.platform}"?`);
 
     if (!confirmed) {
       return;
@@ -181,6 +271,7 @@ export default function AdminSocialLinksPage() {
 
     try {
       setDeletingId(link.id);
+
       setMessage("");
       setError("");
 
@@ -198,7 +289,7 @@ export default function AdminSocialLinksPage() {
         resetForm();
       }
 
-      setMessage(`${link.platform} deleted successfully.`);
+      setMessage(`"${link.platform}" deleted successfully.`);
 
       await loadLinks();
     } catch (err) {
@@ -210,9 +301,99 @@ export default function AdminSocialLinksPage() {
     }
   }
 
+  /* =======================================================
+     SAVE DRAG ORDER
+  ======================================================= */
+
+  async function saveLinkOrder(reordered: SocialLink[]) {
+    const response = await fetch("/api/admin/social-links/reorder", {
+      method: "PUT",
+
+      headers: {
+        "Content-Type": "application/json",
+      },
+
+      body: JSON.stringify({
+        items: reordered.map((link) => ({
+          id: link.id,
+        })),
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Unable to save social link order.");
+    }
+
+    setLinks(data.socialLinks || reordered);
+  }
+
+  /* =======================================================
+     HANDLE DRAG
+  ======================================================= */
+
+  async function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+
+    if (!over || active.id === over.id) {
+      return;
+    }
+
+    const activeId = Number(active.id);
+    const overId = Number(over.id);
+
+    const oldIndex = links.findIndex((link) => link.id === activeId);
+
+    const newIndex = links.findIndex((link) => link.id === overId);
+
+    if (oldIndex === -1 || newIndex === -1) {
+      return;
+    }
+
+    const previousLinks = links;
+
+    const reordered = arrayMove(links, oldIndex, newIndex).map(
+      (link, index) => ({
+        ...link,
+        sortOrder: index + 1,
+      }),
+    );
+
+    /*
+     * Update the screen immediately.
+     */
+    setLinks(reordered);
+
+    try {
+      setReordering(true);
+      setMessage("");
+      setError("");
+
+      await saveLinkOrder(reordered);
+
+      setMessage("Social link order updated.");
+    } catch (err) {
+      /*
+       * Restore previous order if saving fails.
+       */
+      setLinks(previousLinks);
+
+      setError(
+        err instanceof Error ? err.message : "Unable to reorder social links.",
+      );
+    } finally {
+      setReordering(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-[#07111F] px-5 py-8 text-white sm:px-8 lg:px-12">
       <div className="mx-auto max-w-6xl">
+        {/* =================================================
+            BACK
+        ================================================= */}
+
         <a
           href="/admin"
           className="inline-flex items-center gap-2 text-sm text-white/40 transition hover:text-white"
@@ -220,6 +401,10 @@ export default function AdminSocialLinksPage() {
           <ArrowLeft size={16} />
           Back to Dashboard
         </a>
+
+        {/* =================================================
+            HEADER
+        ================================================= */}
 
         <div className="mt-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -232,8 +417,9 @@ export default function AdminSocialLinksPage() {
             </h1>
 
             <p className="mt-3 max-w-2xl text-sm leading-7 text-white/40">
-              Manage LinkedIn, GitHub, Facebook, Instagram and other profiles
-              from one place.
+              Manage LinkedIn, GitHub, Facebook, Instagram and other profiles.
+              New links are automatically added to the end. Drag existing links
+              to change their display order.
             </p>
           </div>
 
@@ -247,6 +433,10 @@ export default function AdminSocialLinksPage() {
         </div>
 
         <div className="mt-10 grid gap-8 lg:grid-cols-[0.9fr_1.1fr]">
+          {/* =================================================
+              FORM
+          ================================================= */}
+
           <form
             onSubmit={handleSubmit}
             className="h-fit rounded-[28px] border border-white/10 bg-white/[0.025] p-6 sm:p-8"
@@ -258,7 +448,9 @@ export default function AdminSocialLinksPage() {
                 </h2>
 
                 <p className="mt-2 text-sm text-white/35">
-                  Add one profile at a time.
+                  {editingId
+                    ? "Editing changes the profile information only. Its position stays unchanged."
+                    : "New profiles are automatically added to the end."}
                 </p>
               </div>
 
@@ -275,6 +467,8 @@ export default function AdminSocialLinksPage() {
             </div>
 
             <div className="mt-7 space-y-5">
+              {/* PLATFORM */}
+
               <Field
                 label="Platform"
                 value={form.platform}
@@ -282,6 +476,8 @@ export default function AdminSocialLinksPage() {
                 onChange={(value) => updateField("platform", value)}
                 placeholder="LinkedIn"
               />
+
+              {/* PROFILE URL */}
 
               <Field
                 label="Profile URL"
@@ -291,6 +487,8 @@ export default function AdminSocialLinksPage() {
                 placeholder="https://linkedin.com/in/..."
               />
 
+              {/* LABEL */}
+
               <Field
                 label="Label"
                 value={form.label}
@@ -298,21 +496,26 @@ export default function AdminSocialLinksPage() {
                 placeholder="Professional Profile"
               />
 
-              <Field
-                label="Sort Order"
-                type="number"
-                value={String(form.sortOrder)}
-                onChange={(value) =>
-                  updateField("sortOrder", Number(value) || 0)
-                }
-              />
+              {/* =================================================
+                  NO SORT ORDER FIELD
+              ================================================= */}
+
+              {/* VISIBILITY */}
 
               <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-white/[0.025] px-4 py-4">
                 <div>
-                  <p className="text-sm font-medium">Visible on portfolio</p>
+                  <div className="flex items-center gap-2">
+                    {form.isVisible ? (
+                      <Eye size={16} className="text-emerald-300" />
+                    ) : (
+                      <EyeOff size={16} className="text-white/30" />
+                    )}
 
-                  <p className="mt-1 text-xs text-white/30">
-                    Turn this off to hide the profile.
+                    <p className="text-sm font-medium">Visible on portfolio</p>
+                  </div>
+
+                  <p className="mt-2 text-xs text-white/30">
+                    Turn this off to hide the profile without deleting it.
                   </p>
                 </div>
 
@@ -327,18 +530,25 @@ export default function AdminSocialLinksPage() {
               </label>
             </div>
 
+            {/* ERROR */}
+
             {error && (
               <div className="mt-5 rounded-2xl border border-red-400/20 bg-red-400/[0.06] px-5 py-4 text-sm text-red-200">
                 {error}
               </div>
             )}
 
+            {/* SUCCESS */}
+
             {message && (
               <div className="mt-5 flex items-center gap-3 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] px-5 py-4 text-sm text-emerald-200">
                 <CheckCircle2 size={18} />
+
                 {message}
               </div>
             )}
+
+            {/* SAVE */}
 
             <button
               type="submit"
@@ -357,14 +567,30 @@ export default function AdminSocialLinksPage() {
             </button>
           </form>
 
-          <section className="rounded-[28px] border border-white/10 bg-white/[0.025] p-6">
-            <h2 className="text-xl font-semibold">Existing Links</h2>
+          {/* =================================================
+              EXISTING LINKS
+          ================================================= */}
 
-            <p className="mt-2 text-sm text-white/35">
-              These profiles are stored in PostgreSQL.
-            </p>
+          <section className="h-fit rounded-[28px] border border-white/10 bg-white/[0.025] p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold">Existing Links</h2>
 
-            <div className="mt-6 space-y-4">
+                <p className="mt-2 text-sm leading-6 text-white/35">
+                  Drag profiles using the handle to change the order shown on
+                  your portfolio.
+                </p>
+              </div>
+
+              {reordering && (
+                <div className="flex shrink-0 items-center gap-2 text-xs text-cyan-200/60">
+                  <LoaderCircle size={15} className="animate-spin" />
+                  Saving...
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6">
               {loading ? (
                 <div className="flex items-center justify-center gap-3 py-12 text-sm text-white/35">
                   <LoaderCircle size={18} className="animate-spin" />
@@ -375,65 +601,29 @@ export default function AdminSocialLinksPage() {
                   No social links added yet.
                 </div>
               ) : (
-                links.map((link) => (
-                  <div
-                    key={link.id}
-                    className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={handleDragEnd}
+                >
+                  <SortableContext
+                    items={linkIds}
+                    strategy={verticalListSortingStrategy}
                   >
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <div className="flex items-center gap-3">
-                          <p className="font-medium">{link.platform}</p>
-
-                          {link.isVisible ? (
-                            <Eye size={14} className="text-emerald-300" />
-                          ) : (
-                            <EyeOff size={14} className="text-white/25" />
-                          )}
-                        </div>
-
-                        {link.label && (
-                          <p className="mt-1 text-xs text-white/35">
-                            {link.label}
-                          </p>
-                        )}
-                      </div>
-
-                      <span className="text-xs text-white/25">
-                        #{link.sortOrder}
-                      </span>
+                    <div className="space-y-4">
+                      {links.map((link) => (
+                        <SortableSocialLinkCard
+                          key={link.id}
+                          link={link}
+                          editing={editingId === link.id}
+                          deleting={deletingId === link.id}
+                          onEdit={() => startEditing(link)}
+                          onDelete={() => deleteLink(link)}
+                        />
+                      ))}
                     </div>
-
-                    <p className="mt-4 break-all text-sm leading-6 text-white/35">
-                      {link.url}
-                    </p>
-
-                    <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.06] pt-4">
-                      <button
-                        type="button"
-                        onClick={() => startEditing(link)}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/45 transition hover:border-cyan-300/20 hover:bg-cyan-300/[0.05] hover:text-cyan-200"
-                        aria-label={`Edit ${link.platform}`}
-                      >
-                        <Edit3 size={16} />
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={deletingId === link.id}
-                        onClick={() => deleteLink(link)}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/35 transition hover:border-red-400/20 hover:bg-red-400/[0.06] hover:text-red-300 disabled:opacity-40"
-                        aria-label={`Delete ${link.platform}`}
-                      >
-                        {deletingId === link.id ? (
-                          <LoaderCircle size={16} className="animate-spin" />
-                        ) : (
-                          <Trash2 size={16} />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  </SortableContext>
+                </DndContext>
               )}
             </div>
           </section>
@@ -443,27 +633,161 @@ export default function AdminSocialLinksPage() {
   );
 }
 
+/* =========================================================
+   SORTABLE SOCIAL LINK CARD
+========================================================= */
+
+function SortableSocialLinkCard({
+  link,
+  editing,
+  deleting,
+  onEdit,
+  onDelete,
+}: {
+  link: SocialLink;
+  editing: boolean;
+  deleting: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: link.id,
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`rounded-2xl border p-5 transition ${
+        isDragging
+          ? "relative z-50 border-cyan-300/30 bg-[#10213A] shadow-2xl shadow-black/40"
+          : editing
+            ? "border-cyan-300/25 bg-cyan-300/[0.04]"
+            : "border-white/[0.07] bg-white/[0.02]"
+      }`}
+    >
+      <div className="flex items-start gap-4">
+        {/* DRAG HANDLE */}
+
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          className="flex h-10 w-9 shrink-0 cursor-grab touch-none items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/30 transition hover:border-cyan-300/20 hover:text-cyan-200 active:cursor-grabbing"
+          aria-label={`Reorder ${link.platform}`}
+          title="Drag to reorder"
+        >
+          <GripVertical size={18} />
+        </button>
+
+        {/* CONTENT */}
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="font-medium">{link.platform}</p>
+
+                {link.isVisible ? (
+                  <div
+                    className="flex items-center gap-1.5 rounded-full bg-emerald-400/[0.08] px-2.5 py-1 text-[11px] text-emerald-200"
+                    title="Visible on portfolio"
+                  >
+                    <Eye size={12} />
+                    Visible
+                  </div>
+                ) : (
+                  <div
+                    className="flex items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] text-white/30"
+                    title="Hidden from portfolio"
+                  >
+                    <EyeOff size={12} />
+                    Hidden
+                  </div>
+                )}
+              </div>
+
+              {link.label && (
+                <p className="mt-2 text-xs text-white/35">{link.label}</p>
+              )}
+            </div>
+
+            <span className="shrink-0 rounded-full border border-white/[0.07] bg-white/[0.025] px-2.5 py-1 text-[11px] text-white/25">
+              #{link.sortOrder}
+            </span>
+          </div>
+
+          <p className="mt-4 break-all text-sm leading-6 text-white/35">
+            {link.url}
+          </p>
+
+          {/* ACTIONS */}
+
+          <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.06] pt-4">
+            <button
+              type="button"
+              onClick={onEdit}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/45 transition hover:border-cyan-300/20 hover:bg-cyan-300/[0.05] hover:text-cyan-200"
+              aria-label={`Edit ${link.platform}`}
+            >
+              <Edit3 size={16} />
+            </button>
+
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={onDelete}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/35 transition hover:border-red-400/20 hover:bg-red-400/[0.06] hover:text-red-300 disabled:opacity-40"
+              aria-label={`Delete ${link.platform}`}
+            >
+              {deleting ? (
+                <LoaderCircle size={16} className="animate-spin" />
+              ) : (
+                <Trash2 size={16} />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   FIELD
+========================================================= */
+
 function Field({
   label,
   value,
   onChange,
   placeholder,
   required = false,
-  type = "text",
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   required?: boolean;
-  type?: string;
 }) {
   return (
     <div>
       <label className="mb-2 block text-sm text-white/50">{label}</label>
 
       <input
-        type={type}
+        type="text"
         value={value}
         required={required}
         placeholder={placeholder}
