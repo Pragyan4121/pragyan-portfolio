@@ -204,13 +204,14 @@ function ProjectCard({ project }: { project: PublicProject }) {
                   </div>
 
                   {activeSlide.imageUrl ? (
-                    <div className="relative aspect-[16/9] overflow-hidden">
+                    <div className="flex min-h-[300px] w-full items-center justify-center overflow-hidden bg-[#07111F] p-3 sm:min-h-[400px] lg:min-h-[460px]">
                       <Image
                         src={activeSlide.imageUrl}
                         alt={activeSlide.title}
-                        fill
+                        width={1600}
+                        height={1000}
                         sizes="(max-width: 1024px) 100vw, 700px"
-                        className="object-cover"
+                        className="max-h-[460px] h-auto w-auto max-w-full object-contain"
                       />
                     </div>
                   ) : (
