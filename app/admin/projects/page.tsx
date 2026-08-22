@@ -1611,7 +1611,7 @@ function SortableSlideCard({
                   alt={slide.title || `Project slide ${index + 1}`}
                   fill
                   sizes="(max-width: 1024px) 100vw, 700px"
-                  className="object-cover"
+                  className="object-contain"
                 />
               </div>
 
