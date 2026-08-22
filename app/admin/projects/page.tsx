@@ -1416,13 +1416,13 @@ function StaticSlideCard({
 
           {slide.imageUrl ? (
             <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]">
-              <div className="relative aspect-[16/9]">
+              <div className="relative flex min-h-[280px] w-full items-center justify-center overflow-hidden bg-[#0A1626] sm:min-h-[360px] lg:min-h-[420px]">
                 <Image
                   src={slide.imageUrl}
                   alt={slide.title || `Project slide ${index + 1}`}
                   fill
                   sizes="(max-width: 1024px) 100vw, 700px"
-                  className="object-cover"
+                  className="object-contain p-3"
                 />
               </div>
 
