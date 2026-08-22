@@ -1,7 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  FormEvent,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import {
   ArrowLeft,
@@ -34,6 +40,16 @@ import {
 } from "@dnd-kit/sortable";
 
 import { CSS } from "@dnd-kit/utilities";
+
+const subscribeToClient = () => () => {};
+
+function useIsClient() {
+  return useSyncExternalStore(
+    subscribeToClient,
+    () => true,
+    () => false,
+  );
+}
 
 /* =========================================================
    TYPES
@@ -154,6 +170,8 @@ export default function AdminProjectsPage() {
   const [message, setMessage] = useState("");
 
   const [error, setError] = useState("");
+
+  const isClient = useIsClient();
 
   /* =======================================================
      DRAG SENSORS
@@ -876,35 +894,54 @@ export default function AdminProjectsPage() {
                 </button>
               </div>
 
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={handleSlideDragEnd}
-              >
-                <SortableContext
-                  items={form.slides.map((slide) => slide.localId)}
-                  strategy={verticalListSortingStrategy}
+              {isClient ? (
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={handleSlideDragEnd}
                 >
-                  <div className="mt-7 space-y-5">
-                    {form.slides.map((slide, index) => (
-                      <SortableSlideCard
-                        key={slide.localId}
-                        slide={slide}
-                        index={index}
-                        total={form.slides.length}
-                        uploading={uploadingSlide === slide.localId}
-                        onUpdate={(field, value) =>
-                          updateSlide(slide.localId, field, value)
-                        }
-                        onRemove={() => removeSlide(slide.localId)}
-                        onUpload={(file) =>
-                          uploadSlideImage(slide.localId, file)
-                        }
-                      />
-                    ))}
-                  </div>
-                </SortableContext>
-              </DndContext>
+                  <SortableContext
+                    items={form.slides.map((slide) => slide.localId)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    <div className="mt-7 space-y-5">
+                      {form.slides.map((slide, index) => (
+                        <SortableSlideCard
+                          key={slide.localId}
+                          slide={slide}
+                          index={index}
+                          total={form.slides.length}
+                          uploading={uploadingSlide === slide.localId}
+                          onUpdate={(field, value) =>
+                            updateSlide(slide.localId, field, value)
+                          }
+                          onRemove={() => removeSlide(slide.localId)}
+                          onUpload={(file) =>
+                            uploadSlideImage(slide.localId, file)
+                          }
+                        />
+                      ))}
+                    </div>
+                  </SortableContext>
+                </DndContext>
+              ) : (
+                <div className="mt-7 space-y-5">
+                  {form.slides.map((slide, index) => (
+                    <StaticSlideCard
+                      key={slide.localId}
+                      slide={slide}
+                      index={index}
+                      total={form.slides.length}
+                      uploading={uploadingSlide === slide.localId}
+                      onUpdate={(field, value) =>
+                        updateSlide(slide.localId, field, value)
+                      }
+                      onRemove={() => removeSlide(slide.localId)}
+                      onUpload={(file) => uploadSlideImage(slide.localId, file)}
+                    />
+                  ))}
+                </div>
+              )}
             </section>
 
             {/* =================================================
@@ -985,7 +1022,7 @@ export default function AdminProjectsPage() {
                     No projects added yet.
                   </p>
                 </div>
-              ) : (
+              ) : isClient ? (
                 <DndContext
                   sensors={sensors}
                   collisionDetection={closestCenter}
@@ -1009,12 +1046,149 @@ export default function AdminProjectsPage() {
                     </div>
                   </SortableContext>
                 </DndContext>
+              ) : (
+                <div className="space-y-4">
+                  {projects.map((project) => (
+                    <StaticProjectCard
+                      key={project.id}
+                      project={project}
+                      editing={editingId === project.id}
+                      deleting={deletingId === project.id}
+                      onEdit={() => startEditing(project)}
+                      onDelete={() => deleteProject(project)}
+                    />
+                  ))}
+                </div>
               )}
             </div>
           </section>
         </div>
       </div>
     </main>
+  );
+}
+
+/* =========================================================
+   STATIC PROJECT CARD
+   Used during server render / initial hydration so dnd-kit
+   does not generate different accessibility IDs.
+========================================================= */
+
+function StaticProjectCard({
+  project,
+  editing,
+  deleting,
+  onEdit,
+  onDelete,
+}: {
+  project: ExistingProject;
+  editing: boolean;
+  deleting: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div
+      className={`rounded-2xl border p-5 transition ${
+        editing
+          ? "border-cyan-300/25 bg-cyan-300/[0.04]"
+          : "border-white/[0.07] bg-white/[0.02] hover:border-white/15"
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <div
+          className="flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/20"
+          aria-hidden="true"
+        >
+          <GripVertical size={18} />
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full border border-white/[0.07] bg-white/[0.025] px-2.5 py-1 text-[11px] text-white/25">
+                  #{project.sortOrder}
+                </span>
+
+                {project.featured && (
+                  <span className="rounded-full bg-cyan-300/[0.08] px-2.5 py-1 text-[11px] text-cyan-200/60">
+                    Featured
+                  </span>
+                )}
+              </div>
+
+              <p className="mt-3 font-medium">{project.title}</p>
+
+              <p className="mt-1 text-xs text-white/35">
+                {project.category || "No category"}
+              </p>
+            </div>
+
+            <span
+              className={`shrink-0 rounded-full px-3 py-1 text-xs ${
+                project.published
+                  ? "bg-emerald-400/10 text-emerald-200"
+                  : "bg-white/[0.05] text-white/35"
+              }`}
+            >
+              {project.published ? "Published" : "Draft"}
+            </span>
+          </div>
+
+          <p className="mt-4 text-xs text-cyan-200/50">{project.status}</p>
+
+          <p className="mt-3 line-clamp-3 text-sm leading-6 text-white/35">
+            {project.description || "No description"}
+          </p>
+
+          {project.technologies.length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {project.technologies.map((technology) => (
+                <span
+                  key={technology.id}
+                  className="rounded-full border border-white/10 px-2.5 py-1 text-xs text-white/35"
+                >
+                  {technology.name}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-4">
+            <p className="text-xs text-white/25">
+              {project.slides.length}{" "}
+              {project.slides.length === 1 ? "slide" : "slides"}
+            </p>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onEdit}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/45 transition hover:border-cyan-300/20 hover:bg-cyan-300/[0.05] hover:text-cyan-200"
+                aria-label={`Edit ${project.title}`}
+              >
+                <Edit3 size={16} />
+              </button>
+
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={onDelete}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/35 transition hover:border-red-400/20 hover:bg-red-400/[0.06] hover:text-red-300 disabled:opacity-40"
+                aria-label={`Delete ${project.title}`}
+              >
+                {deleting ? (
+                  <LoaderCircle size={16} className="animate-spin" />
+                ) : (
+                  <Trash2 size={16} />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1160,6 +1334,157 @@ function SortableProjectCard({
               </button>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   STATIC SLIDE CARD
+========================================================= */
+
+function StaticSlideCard({
+  slide,
+  index,
+  total,
+  uploading,
+  onUpdate,
+  onRemove,
+  onUpload,
+}: {
+  slide: SlideForm;
+  index: number;
+  total: number;
+  uploading: boolean;
+  onUpdate: (
+    field: "title" | "description" | "imageUrl",
+    value: string,
+  ) => void;
+  onRemove: () => void;
+  onUpload: (file: File) => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.025] text-white/20"
+            aria-hidden="true"
+          >
+            <GripVertical size={17} />
+          </div>
+
+          <div>
+            <p className="text-sm font-medium">Slide {index + 1}</p>
+            <p className="mt-1 text-xs text-white/25">
+              Slider position {index + 1}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onRemove}
+          disabled={total === 1}
+          className="flex h-9 w-9 items-center justify-center rounded-xl text-white/30 transition hover:bg-red-400/10 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-20"
+          aria-label={`Remove slide ${index + 1}`}
+        >
+          <Trash2 size={17} />
+        </button>
+      </div>
+
+      <div className="mt-5 grid gap-4">
+        <Field
+          label="Slide Title"
+          value={slide.title}
+          onChange={(value) => onUpdate("title", value)}
+          placeholder="Admin & Reporter Roles"
+        />
+
+        <TextArea
+          label="Slide Description"
+          value={slide.description}
+          onChange={(value) => onUpdate("description", value)}
+          rows={3}
+        />
+
+        <div>
+          <label className="mb-2 block text-sm text-white/50">
+            Slide Image
+          </label>
+
+          {slide.imageUrl ? (
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]">
+              <div className="relative aspect-[16/9]">
+                <Image
+                  src={slide.imageUrl}
+                  alt={slide.title || `Project slide ${index + 1}`}
+                  fill
+                  sizes="(max-width: 1024px) 100vw, 700px"
+                  className="object-cover"
+                />
+              </div>
+
+              <div className="flex flex-col gap-3 border-t border-white/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="truncate text-xs text-white/35">
+                  {slide.imageUrl}
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => onUpdate("imageUrl", "")}
+                  className="shrink-0 rounded-xl border border-red-400/15 bg-red-400/[0.05] px-3 py-2 text-xs text-red-200 transition hover:bg-red-400/[0.1]"
+                >
+                  Remove Image
+                </button>
+              </div>
+            </div>
+          ) : (
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-10 text-center transition hover:border-cyan-300/20 hover:bg-cyan-300/[0.025]">
+              {uploading ? (
+                <>
+                  <LoaderCircle
+                    size={27}
+                    className="animate-spin text-cyan-200"
+                  />
+                  <p className="mt-4 text-sm text-white/55">
+                    Uploading image...
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] text-cyan-200">
+                    <ImagePlus size={21} />
+                  </div>
+                  <p className="mt-4 text-sm font-medium text-white/70">
+                    Choose Project Screenshot
+                  </p>
+                  <p className="mt-2 text-xs text-white/30">
+                    JPG, PNG or WEBP • Maximum 5 MB
+                  </p>
+                  <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-xs text-white/50">
+                    <Upload size={14} />
+                    Browse Image
+                  </div>
+                </>
+              )}
+
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={uploading}
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) {
+                    onUpload(file);
+                  }
+                  event.target.value = "";
+                }}
+              />
+            </label>
+          )}
         </div>
       </div>
     </div>

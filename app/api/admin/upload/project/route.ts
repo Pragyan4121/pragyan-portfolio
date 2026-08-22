@@ -1,14 +1,37 @@
 import { NextResponse } from "next/server";
-import fs from "fs/promises";
-import path from "path";
-import crypto from "crypto";
+import { createClient } from "@supabase/supabase-js";
+
+const BUCKET_NAME = "portfolio-images";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+function getSupabaseClient() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !supabaseUrl.startsWith("http")) {
+    throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing or invalid.");
+  }
+
+  if (!supabaseServiceKey) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing.");
+  }
+
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
 
 export async function POST(request: Request) {
   try {
+    const supabase = getSupabaseClient();
+
     const formData = await request.formData();
 
     const file = formData.get("file");
@@ -24,7 +47,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!allowedTypes.includes(file.type)) {
+    if (!ALLOWED_TYPES.includes(file.type)) {
       return NextResponse.json(
         {
           message: "Only JPG, PNG and WEBP images are allowed.",
@@ -53,39 +76,47 @@ export async function POST(request: Request) {
           ? "webp"
           : "jpg";
 
-    const filename = `${Date.now()}-${crypto
-      .randomBytes(6)
-      .toString("hex")}.${extension}`;
+    const fileName = `projects/project-${Date.now()}-${crypto.randomUUID()}.${extension}`;
 
-    const uploadDirectory = path.join(
-      process.cwd(),
-      "public",
-      "uploads",
-      "projects",
-    );
+    const arrayBuffer = await file.arrayBuffer();
 
-    await fs.mkdir(uploadDirectory, {
-      recursive: true,
-    });
+    const buffer = Buffer.from(arrayBuffer);
 
-    const bytes = await file.arrayBuffer();
+    const { error: uploadError } = await supabase.storage
+      .from(BUCKET_NAME)
+      .upload(fileName, buffer, {
+        contentType: file.type,
+        cacheControl: "3600",
+        upsert: false,
+      });
 
-    const buffer = Buffer.from(bytes);
+    if (uploadError) {
+      console.error("Project upload error:", uploadError);
 
-    await fs.writeFile(path.join(uploadDirectory, filename), buffer);
+      return NextResponse.json(
+        {
+          message: uploadError.message || "Unable to upload project image.",
+        },
+        {
+          status: 500,
+        },
+      );
+    }
 
-    const imageUrl = `/uploads/projects/${filename}`;
+    const { data } = supabase.storage.from(BUCKET_NAME).getPublicUrl(fileName);
 
     return NextResponse.json({
       success: true,
-      imageUrl,
+      imageUrl: data.publicUrl,
+      path: fileName,
     });
   } catch (error) {
     console.error("Project upload error:", error);
 
     return NextResponse.json(
       {
-        message: "Unable to upload image.",
+        message:
+          error instanceof Error ? error.message : "Unable to upload image.",
       },
       {
         status: 500,
