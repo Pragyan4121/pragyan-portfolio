@@ -15,6 +15,9 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Pragyan Portfolio",
   description: "Personal portfolio of Pragyan",
+  other: {
+    "facebook-domain-verification": "wc4799lh4pegm5mx1nokm2y8vxe1zz",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
